@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.24)
+project(MQTTAgentTests LANGUAGES C CXX)
+enable_testing()
+find_package(Threads REQUIRED)
+add_subdirectory("../../components/mqtt_agent" "mqtt_agent")
+add_executable(mqtt_agent_tests Main.cpp)
+target_link_libraries(mqtt_agent_tests PRIVATE mqtt_agent::mqtt_agent Threads::Threads)
+if(MSVC)
+    target_compile_options(mqtt_agent PRIVATE /W4 /WX /utf-8)
+    target_compile_options(mqtt_agent_tests PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(mqtt_agent PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(mqtt_agent_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+foreach(scenario commands backpressure callbacks failure restart destructor)
+    add_test(NAME MQTTAgent_${scenario} COMMAND mqtt_agent_tests ${scenario})
+    set_tests_properties(MQTTAgent_${scenario} PROPERTIES TIMEOUT 15)
+endforeach()
+
+# Compile the production SDK branch of Agent.cpp against a narrow deterministic
+# TaskScheduler/FreeRTOS contract fixture. Real MQTT/coreMQTT/Grasp remain linked.
+# The fixture deliberately skips callbacks stopped before entry, matching the
+# real scheduler, and can inject create/join/release failures deterministically.
+add_executable(mqtt_agent_idf_lifetime IdfLifetime.cpp IdfFakes.cpp
+    ../../components/mqtt_agent/src/Agent.cpp)
+target_compile_definitions(mqtt_agent_idf_lifetime PRIVATE ESP_PLATFORM=1)
+target_include_directories(mqtt_agent_idf_lifetime PRIVATE fakes ../../components/mqtt_agent/include)
+target_link_libraries(mqtt_agent_idf_lifetime PRIVATE mqtt::mqtt grasp::grasp Threads::Threads)
+if(MSVC)
+    target_compile_options(mqtt_agent_idf_lifetime PRIVATE /W4 /WX /utf-8 /permissive-)
+else()
+    target_compile_options(mqtt_agent_idf_lifetime PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+foreach(scenario create_failure early_stop join_failure release_failure timeout callback)
+    add_test(NAME MQTTAgentIdf_${scenario} COMMAND mqtt_agent_idf_lifetime ${scenario})
+    set_tests_properties(MQTTAgentIdf_${scenario} PROPERTIES TIMEOUT 10)
+endforeach()
